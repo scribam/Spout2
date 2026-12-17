@@ -50,9 +50,11 @@
 //	07.12.23 - Remove unused <d3d9.h> from header
 //	Version 2.007.013
 //	Version 2.007.014
-//	02.01.26	- Move includes to header. Review - update copyright year
+//	02.01.26 - Move includes to header. Review - update copyright year
 //	Version 2.007.018
-//
+//  02.12.26 - Close - return if all handles are null
+//	06.12.26 - Open - no warning if map not found (receiver first opens)
+//             Add warning if CreateMutex fails.
 //
 // ====================================================================================
 
@@ -178,6 +180,7 @@ bool SpoutSharedMemory::Open(const char* name)
 	assert(name);
 
 	if (m_hMap)	{
+		// Already opened
 		assert(strcmp(name, m_pName) == 0);
 		assert(m_pBuffer && m_hMutex);
 		return true;
@@ -185,6 +188,14 @@ bool SpoutSharedMemory::Open(const char* name)
 
 	m_hMap = OpenFileMappingA(FILE_MAP_ALL_ACCESS, false, (LPCSTR)name);
 	if (!m_hMap) {
+		DWORD dwError = GetLastError();
+		// 2 = ERROR_FILE_NOT_FOUND
+		// Occurs when a receiver first opens
+		if (dwError != ERROR_FILE_NOT_FOUND) {
+			char tmp[256]{};
+			sprintf_s(tmp, 256, "SpoutSharedMemory::Open - OpenFileMapping failed - error %d", dwError);
+			SpoutLogWarning(tmp);
+		}
 		return false;
 	}
 
@@ -201,6 +212,7 @@ bool SpoutSharedMemory::Open(const char* name)
 	m_hMutex = CreateMutexA(NULL, false, mutexName.c_str());
 	if (!m_hMutex) {
 		Close();
+		SpoutLogWarning("SpoutSharedMemory::Open - could not create mutex");
 		return false;
 	}
 
@@ -224,6 +236,10 @@ bool SpoutSharedMemory::Open(const char* name)
 // Close a map
 void SpoutSharedMemory::Close()
 {
+	if (!m_pBuffer && !m_hMap && !m_hMutex && !m_pName && m_size == 0) {
+		return;
+	}
+
 	if (m_pBuffer) {
 		UnmapViewOfFile((LPCVOID)m_pBuffer);
 		m_pBuffer = NULL;

@@ -153,13 +153,6 @@ class SPOUT_DLLEXP spoutGL {
 
 	// Create OpenGL texture
 	void InitTexture(GLuint& texID, GLenum GLformat, unsigned int width, unsigned int height);
-	// Create fbo
-	bool CreateFbo(GLuint& FboID);
-	// Delete fbo
-	void DeleteFbo(GLuint& FboID);
-	// Attach texture to fbo
-	GLint AttachTexture(GLuint& FboID, GLuint& TextureID);
-
 	// Copy OpenGL texture with optional invert
 	bool CopyTexture(GLuint SourceID, GLuint SourceTarget, GLuint DestID, GLuint DestTarget,
 		unsigned int width, unsigned int height, bool bInvert = false, GLuint HostFBO = 0);

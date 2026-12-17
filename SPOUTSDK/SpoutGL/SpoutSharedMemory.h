@@ -87,7 +87,7 @@ public:
 
 private:
 
-	char*  m_pBuffer; // Buffer pointer
+	char* m_pBuffer; // Buffer pointer
 	HANDLE m_hMap; // Map handle
 	HANDLE m_hMutex; // Mutex for map access
 	int m_lockCount; // Map access lock count

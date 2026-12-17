@@ -293,6 +293,7 @@
 				   SpoutUtils.h - test definition of NOMINMAX to avoid re-definition errors
 		01.10.26 - Update version to 2.007.018
 		23.10.26 - _dolog - change from vsprintf_s to vsnprintf for MinGW and Clang portability
+		11.12.26 - ReadDwordFromRegistry - notice only for MemoryShare
 
 
 */
@@ -1779,7 +1780,13 @@ namespace spoututils {
 		const LONG regres = RegGetValueA(hKey, subkey, valuename, RRF_RT_REG_DWORD, &dwKey, pValue, &dwSize);
 		
 		if (regres != ERROR_SUCCESS) {
-			SpoutLogWarning("ReadDwordFromRegistry - could not read [%s] from registry", valuename);
+			// Notice only for MemoryShare
+			if (strcmp(valuename, "MemoryShare") == 0) {
+				SpoutLogNotice("ReadDwordFromRegistry - could not read [%s] from registry", valuename);
+			}
+			else {
+				SpoutLogWarning("ReadDwordFromRegistry - could not read [%s] from registry", valuename);
+			}
 			return false;
 		}
 

@@ -103,6 +103,11 @@
 //		22.01.26	- Review - update copyright year
 //		15.07.26	- HoldFps - change from int to double
 //  Version 2.007.018
+//		28.11.26	- CheckAccess()
+//					   Release mutex on WAIT_ABANDONED
+//					   GetLastError on WAIT_FAILED
+//					- CheckKeyedAccess
+//					   Remove ReleaseSync
 //
 // ====================================================================================
 //
@@ -907,16 +912,27 @@ bool spoutFrameCount::CheckAccess()
 			// The thread got ownership of the mutex
 			return true;
 		case WAIT_ABANDONED: // 0x00000080L
-			SpoutLogError("spoutFrameCount::CheckAccess - WAIT_ABANDONED");
+			SpoutLogWarning("spoutFrameCount::CheckAccess - WAIT_ABANDONED");
+			// Windows has transferred mutex ownership to the waiting thread,
+			// but the previous mutex owner terminated without releasing the mutex.
+			// Discard the current access attempt and retry on the next frame.
+			if (!ReleaseMutex(m_hAccessMutex)) {
+				SpoutLogWarning("spoutFrameCount::CheckAccess WAIT_ABANDONED - ReleaseMutex failed");
+			}
 			break;
 		case WAIT_TIMEOUT: // 0x00000102L
 			// The time-out interval elapsed, and the object's state is non-signalled.
 			// This can happen the first time a receiver connects to a sender.
-			// TODO : close mutex after some wait time
+			// Access will be retried on the next frame.
 			break;
 		case WAIT_FAILED: // 0xFFFFFFFF
-			// Could use call GetLastError here
-			SpoutLogError("spoutFrameCount::CheckAccess - WAIT_FAILED");
+			{
+				DWORD dwError = GetLastError();
+				// ERROR_INVALID_HANDLE (6) – the mutex handle is invalid.
+				// ERROR_ACCESS_DENIED (5) – access was denied.
+				// Other system errors may help identify handle or resource problems.
+				SpoutLogError("spoutFrameCount::CheckAccess - WAIT_FAILED, error %lu", dwError);
+			}
 			break;
 		default:
 			SpoutLogError("spoutFrameCount::CheckAccess - unknown error");
@@ -1109,44 +1125,53 @@ bool spoutFrameCount::IsFrameSyncEnabled()
 //
 bool spoutFrameCount::CheckKeyedAccess(ID3D11Texture2D* pTexture)
 {
-	// 85-90 microseconds
-	if (pTexture) {
-		IDXGIKeyedMutex* pDXGIKeyedMutex = nullptr;
-		// Check the keyed mutex
-		pTexture->QueryInterface(__uuidof(IDXGIKeyedMutex), (void**)&pDXGIKeyedMutex); // PR#81
-		if (pDXGIKeyedMutex) {
-			const HRESULT hr = pDXGIKeyedMutex->AcquireSync(0, 67);
-			switch (hr) {
-				case S_OK:
-					// Sync was acquired
-					// Return to process the texture and call AllowAccess to release sync
-					pDXGIKeyedMutex->Release();
-					return true;
-				case static_cast<HRESULT>(WAIT_ABANDONED):
-					// The shared surface and keyed mutex are no longer in a consistent state.
-					SpoutLogError("spoutDirectX::CheckKeyedAccess : WAIT_ABANDONED");
-					break;
-				case static_cast<HRESULT>(WAIT_TIMEOUT):
-					// The time-out interval elapsed before the key was released.
-					// Can't access the shared texture right now, try again later
-					SpoutLogError("spoutDirectX::CheckKeyedAccess : WAIT_TIMEOUT");
-					break;
-				case E_FAIL:
-					// If the owning device attempted to create another keyed mutex 
-					// on the same shared resource, AcquireSync returns E_FAIL.
-					SpoutLogError("spoutDirectX::CheckKeyedAccess : E_FAIL");
-					break;
-				default:
-					SpoutLogError("spoutDirectX::CheckKeyedAccess - default error : 0x%X\n", hr);
-					// 0x887A0001 - DXGI_ERROR_INVALID_CALL
-					break;
-			}
-			// Error
-			pDXGIKeyedMutex->ReleaseSync(0);
-			pDXGIKeyedMutex->Release();
-		}
-	}
-	return false;
+    // 85-90 microseconds
+    if (pTexture) {
+        IDXGIKeyedMutex* pDXGIKeyedMutex = nullptr;
+
+        // Check the keyed mutex
+        HRESULT hr = pTexture->QueryInterface(__uuidof(IDXGIKeyedMutex), (void**)&pDXGIKeyedMutex); // PR#81
+
+        if (SUCCEEDED(hr) && pDXGIKeyedMutex) {
+            hr = pDXGIKeyedMutex->AcquireSync(0, 67);
+
+            switch (hr) {
+                case S_OK:
+                    // Sync was acquired.
+                    // Return to process the texture and call AllowAccess to release sync.
+                    pDXGIKeyedMutex->Release();
+                    return true;
+
+                case static_cast<HRESULT>(WAIT_ABANDONED):
+                    // The shared surface and keyed mutex are no longer in a consistent state
+					// and must be recreated. However, ReleaseSync should not be called.
+                    SpoutLogError("spoutFrameCount::CheckKeyedAccess - WAIT_ABANDONED");
+                    break;
+
+                case static_cast<HRESULT>(WAIT_TIMEOUT):
+                    // The time-out interval elapsed before the key was released.
+                    // Can't access the shared texture right now; try again later.
+                    SpoutLogWarning("spoutFrameCount::CheckKeyedAccess - WAIT_TIMEOUT");
+                    break;
+
+                case E_FAIL:
+                    // If the owning device attempted to create another keyed mutex
+                    // on the same shared resource, AcquireSync returns E_FAIL.
+                    SpoutLogError("spoutFrameCount::CheckKeyedAccess - E_FAIL");
+                    break;
+
+                default:
+                    SpoutLogError("spoutFrameCount::CheckKeyedAccess - default error : 0x%X", hr);
+                    break;
+            }
+
+            // Release the COM interface reference.
+			// ReleaseSync is not called because keyed mutex ownership was not acquired.
+            pDXGIKeyedMutex->Release();
+        }
+    }
+
+    return false;
 }
 
 // Release keyed mutex

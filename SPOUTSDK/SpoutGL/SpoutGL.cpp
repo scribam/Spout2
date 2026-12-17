@@ -222,10 +222,12 @@
 //					  in line with SpoutUtils _dolog to avoid overflow error
 //					  (LinkGLDXtextures Issue #145)
 //		04.11.26	- Add LockSharedTexture and UnLockSharedTexture
+//		11.12.26	- Move loadGLextensions and registry reads from constructor to OpenSpout
+//		16.12.26	- Remove CreateFbo DeleteFbo and AttachTexture
 //
 // ====================================================================================
 //
-//	Copyright (c) 2021-2026, Lynn Jarvis. All rights reserved.
+//	Copyright (c) 2021-2027, Lynn Jarvis. All rights reserved.
 //
 //	Redistribution and use in source and binary forms, with or without modification, 
 //	are permitted provided that the following conditions are met:
@@ -329,47 +331,6 @@ spoutGL::spoutGL()
 	PboLoadIndex = 0;
 	NextPboLoadIndex = 0;
 	m_loadpbo[0] = m_loadpbo[1] = m_loadpbo[2] = m_loadpbo[3] = 0;
-
-	// Check the user selected Auto share mode
-	DWORD dwValue = 0;
-	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Auto", &dwValue))
-		m_bAuto = (dwValue == 1);
-
-	// Check for 2.006 registry CPU mode
-	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "CPU", &dwValue))
-		m_bCPU = (dwValue == 1);
-
-	// Check the user selected buffering mode
-	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Buffering", &dwValue))
-		m_bPBOavailable = (dwValue == 1);
-
-	// Number of PBO buffers user selected
-	m_nBuffers = 2;
-	if(ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Buffers", &dwValue))
-		m_nBuffers = (int)dwValue;
-
-	// Find version number from the registry
-	// Set by Spout Installer (2005, 2006, etc.) or by SpoutSettings for 2.007 and later
-	m_SpoutVersion = 0;
-	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Version", &dwValue)) {
-		m_SpoutVersion = (int)dwValue;
-	}
-
-	if(m_SpoutVersion == 0) {
-		// Get number string e.g. "2.007.009"
-		std::string str = GetSDKversion();
-		// Remove all "." chars
-		str.erase(std::remove(str.begin(), str.end(), '.'), str.end());
-		m_SpoutVersion = std::stoi(str);
-	}
-
-	// 2.006 memoryshare mode
-	// Only set if 2.006 SpoutSettings has been used
-	// Removed by 2.007 SpoutSettings
-	m_bMemoryShare = GetMemoryShareMode();
-
-	// Extensions are loaded in OpenSpout() if a context is not available here
-	LoadGLextensions();
 
 }
 
@@ -653,9 +614,6 @@ bool spoutGL::OpenSpout(bool bRetest)
 		return false;
 	}
 
-	// Default CPU share until tested
-	m_bCPUshare = true;
-
 	// DirectX is OK
 	// OpenGL device context is needed to go on
 	HDC hdc = wglGetCurrentDC();
@@ -682,7 +640,52 @@ bool spoutGL::OpenSpout(bool bRetest)
 		// This is OpenGL, but DirectX shared textures might still work OK (see SpoutDX)
 		return false;
 	}
-	
+
+	// Check the user selections
+	DWORD dwValue = 0;
+
+	// Auto share mode
+	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Auto", &dwValue))
+		m_bAuto = (dwValue == 1);
+
+	// 2.006 registry CPU mode
+	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "CPU", &dwValue))
+		m_bCPU = (dwValue == 1);
+
+	// Buffering mode
+	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Buffering", &dwValue))
+		m_bPBOavailable = (dwValue == 1);
+
+	// Number of PBO buffers user selected
+	m_nBuffers = 2;
+	if(ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Buffers", &dwValue))
+		m_nBuffers = (int)dwValue;
+
+	// Find version number from the registry
+	// Set by Spout Installer (2005, 2006, etc.) or by SpoutSettings for 2.007 and later
+	m_SpoutVersion = 0;
+	if (ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Version", &dwValue))
+		m_SpoutVersion = (int)dwValue;
+	if(m_SpoutVersion == 0) {
+		// Get number string e.g. "2.007.009"
+		std::string str = GetSDKversion();
+		// Remove all "." chars
+		str.erase(std::remove(str.begin(), str.end(), '.'), str.end());
+		m_SpoutVersion = std::stoi(str);
+	}
+
+	// 2.006 memoryshare mode
+	// Only set if 2.006 SpoutSettings has been used
+	// Removed by 2.007 SpoutSettings
+	m_bMemoryShare = GetMemoryShareMode();
+
+	//
+	// Sharing mode
+	//
+
+	// Default CPU share until tested
+	m_bCPUshare = true;
+
 	//
 	// OpenGL GPU texture sharing is used if GL/DX compatible (m_bUseGLDX = true)
 	//
@@ -727,7 +730,7 @@ bool spoutGL::OpenSpout(bool bRetest)
 
 	// Show the sharing method to be used
 	if (m_bTextureShare) {
-		SpoutLogNotice("    Using GPU OpenGL GL/DX methods");
+		SpoutLogNotice("    Using GPU OpenGL GL/DX interop methods");
 	}
 	else if (m_bCPUshare) {
 		SpoutLogWarning("   Using CPU DirectX methods");
@@ -2336,7 +2339,7 @@ bool spoutGL::UnloadTexturePixels(GLuint TextureID, GLuint TextureTarget,
 	}
 
 	PboIndex = (PboIndex + 1) % m_nBuffers;
-	NextPboIndex = (PboIndex + 1) % m_nBuffers;
+	NextPboIndex = (PboIndex + 1) % m_nBuffers; // Next uses incremented PboIndex
 
 	// If Texture ID is zero do nothing, the texture is already attached to the Host Fbo.
 	// If not, attach the user texture to the class fbo just created.
@@ -3396,9 +3399,6 @@ bool spoutGL::LoadGLextensions()
 		return false;
 	}
 
-	const GLubyte* version = glGetString(GL_VERSION);
-	printf("spoutGL::LoadGLextensions : OpenGL Version: %s\n", version);
-
 	m_bFBOavailable = false;
 	m_bGLDXavailable = false;
 	m_bBLITavailable = false;
@@ -4027,52 +4027,6 @@ void spoutGL::InitTexture(GLuint &texID, GLenum GLformat, unsigned int width, un
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glBindTexture(GL_TEXTURE_2D, texturebinding);
 
-}
-
-//---------------------------------------------------------
-// Function: CreateFbo
-//   Create an OpenGL fbo
-//
-bool spoutGL::CreateFbo(GLuint& FboID)
-{
-	glGenFramebuffersEXT(1, &FboID);
-	if(FboID > 0)
-		return true;
-	return false;
-}
-
-//---------------------------------------------------------
-// Function: DeleteFbo
-//   Unbind and delete an OpenGL fbo
-//
-void spoutGL::DeleteFbo(GLuint& FboID)
-{
-	if (FboID > 0) {
-		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
-		glDeleteFramebuffersEXT(1, &FboID);
-		FboID = 0;
-	}
-}
-
-//---------------------------------------------------------
-// Function: AttachTexture
-//   Bind an OpenGL fbo and attach a texture
-//   Return the previous fbo binding or -1 for failure
-//
-GLint spoutGL::AttachTexture(GLuint& FboID, GLuint& TextureID)
-{
-	// Get current fbo binding
-	GLint HostFbo = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &HostFbo);
-	// Bind the fbo to send
-	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, FboID);
-	// Attach the texture for sending
-	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, TextureID, 0);
-	int status = glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT);
-	if (status == GL_FRAMEBUFFER_COMPLETE_EXT) {
-		return -1;
-	}
-	return HostFbo; // Current binding - can be 0
 }
 
 //---------------------------------------------------------

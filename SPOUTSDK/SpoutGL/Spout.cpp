@@ -325,6 +325,7 @@
 //					  Remove unused Devices variable
 //		15.07.26	- HoldFps - change from int to double
 //					  Version 2.007.018
+//		07.12.26	- SelectSenderPanel - return false if no registry path
 //
 // ====================================================================================
 /*
@@ -2219,6 +2220,9 @@ bool Spout::SelectSenderPanel(const char* message)
 				}
 			}
 		}
+	}
+	else {
+		return false;
 	}
 
 	// Check whether the panel is already running

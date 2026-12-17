@@ -80,6 +80,7 @@
 //						  from "context" to "memory"
 //			22.05.26	- SpoutGLextensions.h - add UNDEF defines for all extension types
 //  Version 2.007.018
+//			02.12.26	- Add glBufferSubData, glBindBufferBase
 //
 /*
 	Copyright (c) 2014-2026, Lynn Jarvis. All rights reserved.
@@ -159,6 +160,7 @@ glGenBuffersPROC						glGenBuffers					= NULL;
 glDeleteBuffersPROC						glDeleteBuffers					= NULL;
 glBindBufferPROC						glBindBuffer					= NULL;
 glBufferDataPROC						glBufferData					= NULL;
+glBufferSubDataPROC						glBufferSubData					= NULL;
 glBufferStoragePROC						glBufferStorage					= NULL;
 glMapBufferPROC							glMapBuffer						= NULL;
 // https://www.khronos.org/registry/OpenGL-Refpages/gl4/html/glMapBufferRange.xhtml
@@ -192,6 +194,14 @@ glGetInternalformativPROC glGetInternalformativ = NULL;
 #ifdef USE_COMPUTE_EXTENSIONS
 glCreateProgramPROC		 glCreateProgram    = NULL;
 glCreateShaderPROC       glCreateShader     = NULL;
+
+glGetShaderivPROC				glGetShaderiv				= NULL;
+glGenVertexArraysPROC			glGenVertexArrays			= NULL;
+glBindVertexArrayPROC			glBindVertexArray			= NULL;
+glVertexAttribPointerPROC		glVertexAttribPointer		= NULL;
+glEnableVertexAttribArrayPROC	glEnableVertexAttribArray	= NULL;
+glDeleteVertexArraysPROC		glDeleteVertexArrays		= NULL;
+
 glShaderSourcePROC       glShaderSource     = NULL;
 glCompileShaderPROC      glCompileShader    = NULL;
 glAttachShaderPROC       glAttachShader     = NULL;
@@ -429,6 +439,7 @@ bool loadPBOextensions()
 	glDeleteBuffers		= (glDeleteBuffersPROC)wglGetProcAddress("glDeleteBuffers");
 	glBindBuffer	    = (glBindBufferPROC)wglGetProcAddress("glBindBuffer");
 	glBufferData	    = (glBufferDataPROC)wglGetProcAddress("glBufferData");
+	glBufferSubData		= (glBufferSubDataPROC)wglGetProcAddress("glBufferSubData");
 	glBufferStorage		= (glBufferStoragePROC)wglGetProcAddress("glBufferStorage");
 	glMapBuffer			= (glMapBufferPROC)wglGetProcAddress("glMapBuffer");
 	glMapBufferRange	= (glMapBufferRangePROC)wglGetProcAddress("glMapBufferRange");
@@ -436,11 +447,13 @@ bool loadPBOextensions()
 	glGetBufferParameteriv = (glGetBufferParameterivPROC)wglGetProcAddress("glGetBufferParameteriv");
 	glGetTextureParameteriv = (glGetTextureParameterivPROC)wglGetProcAddress("glGetTextureParameteriv");
 
-	if (glGenBuffers  != NULL && glDeleteBuffers  != NULL
-		&& glBindBuffer  != NULL && glBufferData     != NULL
-		&& glBufferStorage != NULL && glMapBuffer   != NULL
-		&& glMapBufferRange != NULL && glUnmapBuffer != NULL
-		&& glGetBufferParameteriv != NULL && glGetTextureParameteriv != NULL) {
+	if (glGenBuffers        != NULL && glDeleteBuffers  != NULL
+		&& glBindBuffer     != NULL && glBufferData     != NULL
+		&& glBufferSubData  != NULL	&& glBufferStorage  != NULL
+		&& glMapBuffer      != NULL && glMapBufferRange != NULL
+		&& glUnmapBuffer    != NULL
+		&& glGetBufferParameteriv  != NULL
+		&& glGetTextureParameteriv != NULL) {
 		return true;
 	}
 	else {
@@ -534,6 +547,7 @@ bool loadGLmemoryExtensions() {
 	glGetMemoryObjectParameterivEXT = (glGetMemoryObjectParameterivEXTPROC)wglGetProcAddress("glGetMemoryObjectParameterivEXT");
 	glIsMemoryObjectEXT          = (glIsMemoryObjectEXTPROC)wglGetProcAddress("glIsMemoryObjectEXT");
 	glTextureStorage2D           = (glTextureStorage2DPROC)wglGetProcAddress("glTextureStorage2D");
+	glBindBufferBase			 = (glBindBufferBasePROC)wglGetProcAddress("glBindBufferBase");
 	glCreateTextures             = (glCreateTexturesPROC)wglGetProcAddress("glCreateTextures");
 
 	if(glTextureStorage2D != NULL
@@ -546,7 +560,8 @@ bool loadGLmemoryExtensions() {
 		&& glBufferStorageMemEXT != NULL
 		&& glMemoryObjectParameterivEXT != NULL
 		&& glGetMemoryObjectParameterivEXT != NULL
-		&& glIsMemoryObjectEXT != NULL)	{
+		&& glIsMemoryObjectEXT != NULL
+		&& glBindBufferBase != NULL)	{
 			return true;
 	}
 	else {
@@ -572,6 +587,14 @@ bool loadComputeShaderExtensions()
 	// Compute shader extensions
 	glCreateProgram    = (glCreateProgramPROC)wglGetProcAddress("glCreateProgram");
 	glCreateShader     = (glCreateShaderPROC)wglGetProcAddress("glCreateShader");
+
+	glGetShaderiv				= (glGetShaderivPROC)wglGetProcAddress("glGetShaderiv");
+	glGenVertexArrays			= (glGenVertexArraysPROC)wglGetProcAddress("glGenVertexArrays");
+	glBindVertexArray			= (glBindVertexArrayPROC)wglGetProcAddress("glBindVertexArray");
+	glVertexAttribPointer		= (glVertexAttribPointerPROC)wglGetProcAddress("glVertexAttribPointer");
+	glEnableVertexAttribArray	= (glEnableVertexAttribArrayPROC)wglGetProcAddress("glEnableVertexAttribArray");
+	glDeleteVertexArrays		= (glDeleteVertexArraysPROC)wglGetProcAddress("glDeleteVertexArrays");
+
 	glShaderSource     = (glShaderSourcePROC)wglGetProcAddress("glShaderSource");
 	glCompileShader    = (glCompileShaderPROC)wglGetProcAddress("glCompileShader");
 	glAttachShader     = (glAttachShaderPROC)wglGetProcAddress("glAttachShader");
@@ -595,6 +618,14 @@ bool loadComputeShaderExtensions()
 	
 	if(glCreateProgram != NULL
 		&& glCreateShader != NULL
+
+		&& glGetShaderiv != NULL
+		&& glGenVertexArrays != NULL
+		&& glBindVertexArray != NULL
+		&& glVertexAttribPointer != NULL
+		&& glEnableVertexAttribArray != NULL
+		&& glDeleteVertexArrays != NULL
+
 		&& glShaderSource != NULL
 		&& glCompileShader != NULL
 		&& glAttachShader != NULL
